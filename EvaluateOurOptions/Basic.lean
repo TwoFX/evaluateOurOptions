@@ -1,3 +1,5 @@
+import Std
+
 --MergeSort
 def myMerge {α} (le : α → α → Bool) (xs ys : Array α) (ix iy : Nat) (work : Array α) (hwork : work.size = xs.size + ys.size) (hix : ix ≤ xs.size) (hiy : iy ≤ ys.size): { merged : Array α // merged.size = work.size } :=
   if hix : ix < xs.size then
@@ -129,16 +131,22 @@ def demoArray2 : Array String := #["Byte", "Gamma", "%", "Alpha", "·", "Beta", 
 #eval quicksort demoArray2
 
 --heapsort with max-heap
+@[inline]
 def par := fun i => (i-1) / 2 --calculate relatives to a node by using its index
+@[inline]
 def lCh := (· * 2 + 1)
+@[inline]
 def rCh := (· * 2 + 2)
 
+@[inline]
 def Array.swap! [Inhabited α] (xs : Array α) (i j : Nat) : Array α := --swaps without index safety
-  let tmp := xs[i]!
-  (xs.set! i xs[j]!).set! j tmp
+  xs.swap i j sorry sorry
+  -- let tmp := xs[i]!
+  -- (xs.set! i xs[j]!).set! j tmp
 
+@[specialize le]
 partial def siftDown [Inhabited α] (le : α → α → Bool) (heap : Array α) (i heapsize : Nat): Array α := --starts a a certain node and works its way down, resoring the max-heap property
-  if (lCh i < heapsize) ∧ (le heap[i]! heap[lCh i]!) then --left child?
+  if (lCh i < heapsize) ∧ (le (heap[i]'sorry) (heap[lCh i]'sorry)) then --left child?
     if (rCh i < heapsize) ∧ (le heap[i]! heap[rCh i]!) then --right child?
       if le heap[lCh i]! heap[rCh i]! then --both exist and don't fit => which is larger?
         siftDown le (heap.swap! (rCh i) i) (rCh i) heapsize --right one is largest
@@ -152,22 +160,62 @@ partial def siftDown [Inhabited α] (le : α → α → Bool) (heap : Array α) 
     else
       heap --no children or both fit
 
+@[specialize]
 def cH_helper [Inhabited α] (le : α → α → Bool) (xs : Array α) (i : Nat): Array α := --works its way up the heap restoring max-heap property downwards
   if i = 0 then --finished?
     siftDown le xs 0 xs.size --one last time
   else
     cH_helper le (siftDown le xs i xs.size) (i-1) --do it for every node
 
+@[inline]
 def createHeap [Inhabited α] (le : α → α → Bool) (xs : Array α) : Array α := --calls helper to build heap
   cH_helper le xs (xs.size/2) --can start at half, because the other half is leaves
 
+@[specialize le]
 def mHS_helper [Inhabited α] (le : α → α → Bool) (heap : Array α) (heapsize : Nat): Array α := --sorts a heap by extracting the max element and moving it to the end of the array
   if heapsize = 0 then heap --finished => return
   else
     mHS_helper le (siftDown le (heap.swap! 0 (heapsize - 1)) 0 (heapsize-1)) (heapsize - 1) --swap with last element of heap, make the heap one element samller and restore max-heap property
 
+@[inline]
 def myHeapSort [Inhabited α] (xs : Array α) (le : α → α → Bool): Array α := --creates heap and calls helper to sort
   mHS_helper le (createHeap le xs) xs.size
 
-#eval myHeapSort testValues2 le_Nat
-#eval (myHeapSort testValues2) le_Nat = (myMergeSort2 testValues2 le_Nat)
+-- #eval myHeapSort testValues2 le_Nat
+-- #eval (myHeapSort testValues2) le_Nat = (myMergeSort2 testValues2 le_Nat)
+
+set_option trace.compiler.ir.result true
+def a (arr : Array Nat) :=
+  (inline myHeapSort arr (· ≤ ·))
+
+@[noinline]
+def myHeapSortIO [Inhabited α] (xs : Array α) (le : α → α → Bool) : IO (Array α) := do --creates heap and calls helper to sort
+  return myHeapSort xs le
+
+private def shuffleIt {α : Type u} (xs : Array α) (gen : StdGen) : Array α :=
+  go xs gen 0
+where
+  go (xs : Array α) (gen : StdGen) (i : Nat) : Array α :=
+    if _ : i < xs.size - 1 then
+      let (j, gen) := randNat gen i (xs.size - 1)
+      let xs := xs.swapIfInBounds i j
+      go xs gen (i + 1)
+    else
+      xs
+
+def runBenchmark (n : Nat) : IO Unit := do
+  let seed := UInt64.toNat (ByteArray.toUInt64LE! (← IO.getRandomBytes 8))
+  let gen := mkStdGen seed
+  let arr := Array.range n
+  let shuffled := shuffleIt arr gen
+  for _ in 0...(10 : Nat) do
+    let before ← Std.Time.Timestamp.now
+    discard <| myHeapSortIO shuffled (· ≤ ·)
+    let duration ← before.since
+    IO.println s!"{duration.toMilliseconds}ms"
+  return ()
+
+-- 1 computer = 10^9 operationen pro sekunde
+
+-- heapsort: O(n log n) n = 50000 ~~~ 1.500.000 - 1.5 * 10^6 ~~~ 1ms
+-- angenommen O(n^2) -> 2,5* 10^9 ~~~ 1,5s

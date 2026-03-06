@@ -1,4 +1,4 @@
-import EvaluateOurOptions
+import EvaluateOurOptions.Basic
 
 def main : IO Unit :=
-  IO.println s!"Hello, world!"
+  runBenchmark 1000000
